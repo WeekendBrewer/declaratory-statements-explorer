@@ -195,16 +195,16 @@
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <div class="glass-card p-6 lg:col-span-2 flex flex-col">
                 <h3 class="text-lg font-bold text-slate-900 mb-1">Topic Trends Over Time</h3>
-                <p class="text-sm text-slate-500 mb-6">Stacked distribution of Top 10 legal categories by year.</p>
+                <p class="text-sm text-slate-500 mb-6">Select a year label for all its topics, a bar segment for its year and topic, or a legend item for that topic.</p>
                 <div class="relative w-full flex-grow min-h-[320px]">
-                    <canvas id="timelineChart"></canvas>
+                    <canvas id="timelineChart" role="img" aria-label="Topics by year. The topic and year menus below offer the same filters."></canvas>
                 </div>
             </div>
             <div class="glass-card p-6 flex flex-col">
                 <h3 class="text-lg font-bold text-slate-900 mb-1">Topic Frequency</h3>
-                <p class="text-sm text-slate-500 mb-6">Overall volume across categories.</p>
+                <p class="text-sm text-slate-500 mb-6">Select a slice to filter the summaries by topic.</p>
                 <div class="relative w-full flex-grow min-h-[280px] flex justify-center items-center">
-                    <canvas id="doughnutChart"></canvas>
+                    <canvas id="doughnutChart" role="img" aria-label="Topic frequency. The topic menu below offers the same filter."></canvas>
                 </div>
             </div>
         </div>
@@ -217,18 +217,22 @@
                     <input type="text" id="search-input" placeholder="Search petitioner, summary, or statutes..." class="w-full pl-10 pr-4 py-2 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500 transition-all text-sm shadow-sm">
                 </div>
                 <div class="flex gap-3 w-full md:w-auto">
-                    <select id="theme-filter" class="w-full md:w-auto px-4 py-2 bg-white border border-slate-300 rounded-lg text-sm font-medium text-slate-700 shadow-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                    <select id="theme-filter" aria-label="Filter by topic" class="w-full md:w-auto px-4 py-2 bg-white border border-slate-300 rounded-lg text-sm font-medium text-slate-700 shadow-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
                         <option value="all">All Themes</option>
                     </select>
-                    <select id="year-filter" class="w-full md:w-auto px-4 py-2 bg-white border border-slate-300 rounded-lg text-sm font-medium text-slate-700 shadow-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                    <select id="year-filter" aria-label="Filter by year" class="w-full md:w-auto px-4 py-2 bg-white border border-slate-300 rounded-lg text-sm font-medium text-slate-700 shadow-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
                         <option value="all">All Years</option>
                     </select>
                 </div>
             </div>
             <div class="p-6 bg-white rounded-b-xl">
                 <div class="flex justify-between items-end mb-6">
-                    <h2 class="text-xl font-bold text-slate-900">Case Summaries</h2>
-                    <span id="results-count" class="text-sm font-medium text-slate-500 bg-slate-100 px-3 py-1 rounded-full">0 entries</span>
+                    <h2 id="case-summaries" tabindex="-1" class="text-xl font-bold text-slate-900">Case Summaries</h2>
+                    <span id="results-count" role="status" class="text-sm font-medium text-slate-500 bg-slate-100 px-3 py-1 rounded-full">0 entries</span>
+                </div>
+                <div id="active-filters" class="mb-4 hidden items-center justify-between gap-3 rounded-lg bg-brand-50 px-3 py-2 text-sm text-slate-700">
+                    <span id="filter-description"></span>
+                    <button id="clear-filters" type="button" class="shrink-0 font-semibold text-brand-900 underline">Clear filters</button>
                 </div>
                 <div id="cards-container" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6"></div>
                 <div class="flex justify-center mt-10" id="pagination-controls">
@@ -381,7 +385,7 @@
             THEMES.forEach(t => { if(masterData.some(d => d.theme === t.id)) themeSelect.innerHTML += `<option value="${t.id}">${t.label}</option>`; });
             yearSelect.innerHTML = '<option value="all">All Years</option>';
             [...new Set(masterData.map(d => d.year).filter(y => y))].sort((a,b) => b-a).forEach(y => { yearSelect.innerHTML += `<option value="${y}">${y}</option>`; });
-            updateDashboard();
+            applyFilter();
         }
 
         function updateDashboard() {
@@ -389,31 +393,116 @@
             const years = filteredData.map(d => d.year).filter(y => y);
             document.getElementById('stat-years').textContent = years.length ? (Math.min(...years) === Math.max(...years) ? Math.min(...years) : `${Math.min(...years)} - ${Math.max(...years)}`) : 'N/A';
             const themeCounts = {}; filteredData.forEach(d => themeCounts[d.theme] = (themeCounts[d.theme] || 0) + 1);
-            let topTheme = 'other', max = -1;
+            let topTheme = null, max = -1;
             for (let [t, c] of Object.entries(themeCounts)) if(c > max) { max = c; topTheme = t; }
             const tObj = THEMES.find(t => t.id === topTheme);
             document.getElementById('stat-top-theme').textContent = tObj ? tObj.label : 'N/A';
             document.getElementById('stat-theme-color').style.backgroundColor = tObj ? tObj.color : '#cbd5e1';
-            renderCharts(years, themeCounts);
+            const theme = document.getElementById('theme-filter');
+            const year = document.getElementById('year-filter').value;
+            const search = document.getElementById('search-input').value.trim();
+            const active = [
+                theme.value !== 'all' ? theme.selectedOptions[0]?.textContent : '',
+                year !== 'all' ? year : '',
+                search ? `Search: “${search}”` : ''
+            ].filter(Boolean);
+            const bar = document.getElementById('active-filters');
+            bar.classList.toggle('hidden', !active.length);
+            bar.classList.toggle('flex', !!active.length);
+            document.getElementById('filter-description').textContent = active.join(' · ');
+            renderCharts();
             currentPage = 1; renderCards(false);
         }
 
-        function renderCharts(years, themeCounts) {
-            const minYear = Math.min(...years), maxYear = Math.max(...years);
-            const chartYears = []; for(let y = minYear; y <= maxYear; y++) chartYears.push(y);
+        function chartFilter(theme = 'all', year = 'all') {
+            // Let Chart.js finish handling the pointer event before redrawing.
+            queueMicrotask(() => {
+                clearTimeout(window.sT);
+                document.getElementById('theme-filter').value = theme;
+                document.getElementById('year-filter').value = String(year);
+                applyFilter();
+                document.getElementById('case-summaries').focus();
+            });
+        }
+
+        function renderCharts() {
+            const theme = document.getElementById('theme-filter').value;
+            const year = document.getElementById('year-filter').value;
+            // Keep all choices available after a chart selection, while honoring search.
+            const chartRows = masterData.filter(matchesSearch);
+            const chartYears = [...new Set(masterData.map(d => d.year).filter(Boolean))].sort((a,b) => a-b);
+            const byTopic = new Map(), byYearTopic = new Map();
+            for (const row of chartRows) {
+                byTopic.set(row.theme, (byTopic.get(row.theme) || 0) + 1);
+                const key = row.year + ':' + row.theme;
+                byYearTopic.set(key, (byYearTopic.get(key) || 0) + 1);
+            }
             const datasets = THEMES.map(t => ({
-                label: t.label, backgroundColor: t.color,
-                data: chartYears.map(y => filteredData.filter(d => d.year === y && d.theme === t.id).length)
+                topicId: t.id, label: t.label,
+                backgroundColor: chartYears.map(y =>
+                    (theme === 'all' || theme === t.id) && (year === 'all' || year === String(y))
+                        ? t.color : t.color + '55'),
+                data: chartYears.map(y => byYearTopic.get(y + ':' + t.id) || 0)
             })).filter(ds => ds.data.some(v => v > 0));
+            const yearAt = (chart, event) => {
+                const x = chart.scales.x;
+                return event.x >= x.left && event.x <= x.right
+                    ? chart.data.labels[x.getValueForPixel(event.x)] : undefined;
+            };
+            const yearAxis = {
+                id: 'filterYearAxis',
+                afterEvent(chart, args) {
+                    if (args.replay || !['mousemove', 'click'].includes(args.event.type)) return;
+                    const e = args.event, x = chart.scales.x;
+                    if (e.y <= x.top || e.y > x.bottom) return;
+                    const selectedYear = yearAt(chart, e);
+                    chart.canvas.style.cursor = selectedYear === undefined ? 'default' : 'pointer';
+                    if (e.type === 'click' && selectedYear !== undefined) chartFilter('all', selectedYear);
+                }
+            };
+            if (typeof Chart === 'undefined') return; // The menus still work if the chart CDN is unavailable.
             if(chartTimeline) chartTimeline.destroy();
             chartTimeline = new Chart(document.getElementById('timelineChart'), {
-                type: 'bar', data: { labels: chartYears, datasets },
-                options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { usePointStyle: true, font: {family: 'Inter'} } } }, scales: { x: { stacked: true }, y: { stacked: true, beginAtZero: true } } }
+                type: 'bar', data: { labels: chartYears, datasets }, plugins: [yearAxis],
+                options: {
+                    responsive: true, maintainAspectRatio: false, animation: false,
+                    interaction: { mode: 'nearest', intersect: true },
+                    onHover: (e, hits, chart) => {
+                        chart.canvas.style.cursor = yearAt(chart, e) === undefined ? 'default' : 'pointer';
+                    },
+                    onClick: (e, hits, chart) => {
+                        const hit = hits[0];
+                        if (hit) chartFilter(chart.data.datasets[hit.datasetIndex].topicId, chart.data.labels[hit.index]);
+                        else {
+                            const selectedYear = yearAt(chart, e);
+                            if (selectedYear !== undefined) chartFilter('all', selectedYear);
+                        }
+                    },
+                    plugins: { legend: {
+                        position: 'bottom', labels: { usePointStyle: true, font: {family: 'Inter'} },
+                        onClick: (e, item, legend) => chartFilter(legend.chart.data.datasets[item.datasetIndex].topicId),
+                        onHover: (e, item, legend) => { legend.chart.canvas.style.cursor = 'pointer'; },
+                        onLeave: (e, item, legend) => { legend.chart.canvas.style.cursor = 'default'; }
+                    } },
+                    scales: { x: { stacked: true }, y: { stacked: true, beginAtZero: true } }
+                }
             });
             if(chartDoughnut) chartDoughnut.destroy();
             chartDoughnut = new Chart(document.getElementById('doughnutChart'), {
-                type: 'doughnut', data: { labels: THEMES.map(t => t.label), datasets: [{ data: THEMES.map(t => themeCounts[t.id] || 0), backgroundColor: THEMES.map(t => t.color), borderWidth: 0 }] },
-                options: { responsive: true, maintainAspectRatio: false, cutout: '70%', plugins: { legend: { display: false } } }
+                type: 'doughnut', data: { labels: THEMES.map(t => t.label), datasets: [{
+                    data: THEMES.map(t => byTopic.get(t.id) || 0),
+                    backgroundColor: THEMES.map(t => theme === 'all' || theme === t.id ? t.color : t.color + '55'),
+                    borderWidth: 0
+                }] },
+                options: {
+                    responsive: true, maintainAspectRatio: false, animation: false, cutout: '70%',
+                    onHover: (e, hits, chart) => { chart.canvas.style.cursor = hits.length ? 'pointer' : 'default'; },
+                    onClick: (e, hits, chart) => {
+                        const hit = hits[0];
+                        if (hit && chart.data.datasets[0].data[hit.index] > 0) chartFilter(THEMES[hit.index].id);
+                    },
+                    plugins: { legend: { display: false } }
+                }
             });
         }
 
@@ -453,11 +542,23 @@
             lucide.createIcons();
         }
 
+        let searchQuery = '';
+        function matchesSearch(d) {
+            return !searchQuery || [d.petitioner, d.summary, d.statutes].some(v => v.toLowerCase().includes(searchQuery));
+        }
+
         function applyFilter() {
-            const q = document.getElementById('search-input').value.toLowerCase(), t = document.getElementById('theme-filter').value, y = document.getElementById('year-filter').value;
-            filteredData = masterData.filter(d => (!q || d.petitioner.toLowerCase().includes(q) || d.summary.toLowerCase().includes(q) || d.statutes.toLowerCase().includes(q)) && (t === 'all' || d.theme === t) && (y === 'all' || d.year?.toString() === y));
+            searchQuery = document.getElementById('search-input').value.trim().toLowerCase();
+            const t = document.getElementById('theme-filter').value, y = document.getElementById('year-filter').value;
+            filteredData = masterData.filter(d => matchesSearch(d) && (t === 'all' || d.theme === t) && (y === 'all' || String(d.year) === y));
             updateDashboard();
         }
+
+        document.getElementById('clear-filters').addEventListener('click', () => {
+            clearTimeout(window.sT);
+            document.getElementById('search-input').value = '';
+            chartFilter();
+        });
 
         document.getElementById('search-input').addEventListener('input', () => { clearTimeout(window.sT); window.sT = setTimeout(applyFilter, 300); });
         document.getElementById('theme-filter').addEventListener('change', applyFilter);
